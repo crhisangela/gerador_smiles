@@ -91,3 +91,32 @@ class PesosSementes:
         return {"peso_medio": round(pesos.mean(), 3),
                 "peso_max": round(pesos.max(), 3),
                 "moleculas_peso_baixo": int((pesos < 0.1).sum())}
+
+
+def selecionar_sementes_torneio(
+    df: pd.DataFrame,
+    n_sementes: int = 150,
+    col: str = "fitness_sin",
+    k: int = 3,
+    rng: random.Random | None = None,
+) -> pd.DataFrame:
+    """Seleção por torneio sobre um DataFrame com coluna de fitness.
+
+    Sorteia ``k`` candidatos aleatórios com reposição; o de maior ``col`` vence.
+    Repete ``n_sementes`` vezes (com reposição entre disputas).
+    Retorna DataFrame vazio se ``col`` não existir ou todos os valores forem NaN.
+    """
+    if rng is None:
+        rng = random.Random()
+    if col not in df.columns:
+        return df.iloc[0:0].copy()
+    df_v = df[df[col].notna()].reset_index(drop=True)
+    if df_v.empty:
+        return df_v
+    pool = list(range(len(df_v)))
+    selecionadas = []
+    for _ in range(min(n_sementes, len(df_v))):
+        competidores = rng.choices(pool, k=min(k, len(pool)))
+        vencedor = max(competidores, key=lambda i: df_v.at[i, col])
+        selecionadas.append(df_v.iloc[vencedor])
+    return pd.DataFrame(selecionadas).reset_index(drop=True)
