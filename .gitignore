@@ -130,8 +130,6 @@ venv.bak/
 *.cover
 *.log
 
-data
-
 # LaTeX build artifacts (quali/)
 *.aux
 *.bbl
