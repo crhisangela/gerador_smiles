@@ -29,7 +29,8 @@ CONFIG = dict(
     pasta_execucoes="data/execucoes",
     rotulo=None,                # sufixo do nome da pasta, ex.: "aprendizado"
     n_geracoes=None,            # None = até uma geração não produzir nada novo
-    sementes_por_geracao=None,  # None = base inteira na G1, depois nº de novas
+    sementes_por_geracao=None,  # None = usa sementes_minimas como piso
+    sementes_minimas=100,       # piso de sementes quando sementes_por_geracao=None
     n_sondas=10,                # parceiros sorteados por semente
     criterio="diverso",         # "diverso" (maior TED primeiro) ou "similar"
     filtros_estritos=(),        # ex.: ("alerta_S_hipervalente", "alerta_heteroatomo_halogenado")
@@ -37,6 +38,7 @@ CONFIG = dict(
     peso_alerta=0.1,
     heranca=0.5,
     semente=42,                 # semente do gerador aleatório (reprodutibilidade)
+    max_por_semente=3,          # candidatos gerados por semente por geração
 )
 
 
@@ -45,6 +47,8 @@ def _argumentos() -> dict:
     ap.add_argument("--rotulo")
     ap.add_argument("--geracoes", type=int, dest="n_geracoes")
     ap.add_argument("--sementes", type=int, dest="sementes_por_geracao")
+    ap.add_argument("--sementes-minimas", type=int, dest="sementes_minimas")
+    ap.add_argument("--max-por-semente", type=int, dest="max_por_semente")
     ap.add_argument("--sondas", type=int, dest="n_sondas")
     ap.add_argument("--criterio", choices=("diverso", "similar"))
     ap.add_argument("--semente", type=int)

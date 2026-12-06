@@ -262,14 +262,16 @@ def propor_candidatos(
     operadores: tuple = OPERADORES,
     rng: random.Random | None = None,
     progresso: int = 0,
+    max_por_semente: int = 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame, Counter]:
-    """Gera um candidato por semente via recombinação TED-guiada.
+    """Gera até ``max_por_semente`` candidatos por semente via recombinação TED-guiada.
 
     Para cada semente P, sorteia ``n_sondas`` parceiros Q do histórico,
     ordena-os pela TED normalizada (``diverso``: maior distância primeiro;
     ``similar``: menor distância primeiro) e tenta cada operador em ordem
-    aleatória até produzir um filho montável. Uma semente gera no máximo
-    um candidato por chamada.
+    aleatória até produzir um filho montável. Cada parceiro produz no máximo
+    um candidato; a semente para quando atinge ``max_por_semente`` ou esgota
+    os parceiros disponíveis.
 
     ``n_sondas`` é o principal parâmetro de qualidade vs. custo: valores
     maiores (50–100) aumentam a diversidade mas escalam linearmente o custo
@@ -296,8 +298,10 @@ def propor_candidatos(
         rng.shuffle(sondas)  # empates não favorecem índice baixo
         sondas.sort(key=lambda x: x[0], reverse=(criterio == "diverso"))
 
-        achou = False
+        n_esta_semente = 0
         for dist_pq, j in sondas:
+            if n_esta_semente >= max_por_semente:
+                break
             q = parceiros[j]
             if q == p:
                 continue
@@ -324,11 +328,9 @@ def propor_candidatos(
                 linha["TED_filho_Q"] = ted_normalizada(arv_f, arv_parceiros[j])
                 linhas.append(linha)
                 est[f"proposto_{op}"] += 1
-                achou = True
-                break
-            if achou:
-                break
-        if not achou:
+                n_esta_semente += 1
+                break  # próximo parceiro para o próximo candidato desta semente
+        if n_esta_semente == 0:
             est["semente_sem_candidato"] += 1
         if progresso and (k + 1) % progresso == 0:
             print(f"    {k + 1}/{len(sementes)} sementes processadas", flush=True)

@@ -110,6 +110,7 @@ def executar_recombinacao_ted(
     rotulo: str | None = None,
     n_geracoes: int | None = None,
     sementes_por_geracao: int | None = None,
+    sementes_minimas: int = 100,
     n_sondas: int = 10,
     criterio: str = "diverso",
     operadores: tuple[str, ...] = OPERADORES,
@@ -118,6 +119,7 @@ def executar_recombinacao_ted(
     aprender: bool = True,
     peso_alerta: float = 0.1,
     heranca: float = 0.5,
+    max_por_semente: int = 3,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
     """Executa as gerações de recombinação por operadores de árvore (Zhang–Shasha).
 
@@ -219,6 +221,7 @@ def executar_recombinacao_ted(
             df_cand, df_falhas, est = propor_candidatos(
                 sementes, historico, n_sondas=n_sondas, criterio=criterio,
                 operadores=operadores, rng=rng, progresso=1_000,
+                max_por_semente=max_por_semente,
             )
             for df_ in (df_cand, df_falhas):
                 df_["ID_Candidato"] = range(proximo_id, proximo_id + len(df_))
@@ -288,9 +291,9 @@ def executar_recombinacao_ted(
                 limpas = ~df_g[colunas_alerta].any(axis=1)
                 for mol, k, limpa in zip(novas, df_g["Semente_idx"], limpas):
                     pesos.registrar(mol, bool(limpa), pai=sementes[int(k)])
-                # Mesmo orçamento que a geração anterior produziu, mas sorteado
-                # por peso em TODO o histórico (com reposição).
-                k_sementes = sementes_por_geracao or len(novas)
+                # Sorteia do histórico inteiro por peso; mantém mínimo de sementes
+                # para evitar colapso quando uma geração produz poucas moléculas novas.
+                k_sementes = sementes_por_geracao or max(len(novas), sementes_minimas)
                 sementes = pesos.sortear(historico, k_sementes, rng)
             else:
                 sementes = _amostrar(novas)
