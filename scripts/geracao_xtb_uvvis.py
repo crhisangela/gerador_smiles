@@ -75,6 +75,9 @@ MIN_DELTA_FITNESS = 5e-4
 
 MAX_WORKERS = min(os.cpu_count() or 2, 4)
 
+N_POPULACAO = 50
+K_TORNEIO = 3
+
 CHECKPOINT_DIR = Path('data/checkpoints_xtb')
 CHECKPOINT_FREQ = 5
 
@@ -288,12 +291,27 @@ def calcular_fitness_lote(smiles_list, max_workers=None):
         return list(executor.map(calcular_fitness_eht, smiles_list))
 
 
-def selecionar_sementes_eht(df_geracao, col_sin='fitness_sin', limiar=None):
-    if limiar is None:
-        limiar = LIMIAR_CORTE
-    if col_sin not in df_geracao.columns:
-        return df_geracao.iloc[0:0].copy()
-    return df_geracao[df_geracao[col_sin] > limiar].reset_index(drop=True)
+def selecionar_por_torneio(df, n_populacao=None, k_torneio=None, col='fitness_sin', rng=None):
+    if n_populacao is None:
+        n_populacao = N_POPULACAO
+    if k_torneio is None:
+        k_torneio = K_TORNEIO
+    if col not in df.columns or df.empty:
+        return df.iloc[0:0].copy()
+    candidatos = df[df[col] > LIMIAR_CORTE].reset_index(drop=True)
+    if candidatos.empty:
+        return candidatos
+    if len(candidatos) <= n_populacao:
+        return candidatos
+    if rng is None:
+        rng = random.Random()
+    selecionados = set()
+    k = min(k_torneio, len(candidatos))
+    while len(selecionados) < n_populacao:
+        grupo = rng.sample(range(len(candidatos)), k)
+        melhor = max(grupo, key=lambda i: candidatos.loc[i, col])
+        selecionados.add(melhor)
+    return candidatos.iloc[sorted(selecionados)].reset_index(drop=True)
 
 
 def detectar_estagnacao(historico, janela=None, delta=None):
@@ -594,6 +612,10 @@ def main():
                         help='Teto de geracoes (default: %(default)s)')
     parser.add_argument('--workers', type=int, default=MAX_WORKERS,
                         help='Threads para fitness paralelo (default: %(default)s)')
+    parser.add_argument('--populacao', type=int, default=N_POPULACAO,
+                        help='Tamanho da populacao (sementes por geracao) (default: %(default)s)')
+    parser.add_argument('--torneio', type=int, default=K_TORNEIO,
+                        help='Tamanho do torneio k (default: %(default)s)')
     parser.add_argument('--ckpt-dir', default=str(CHECKPOINT_DIR),
                         help='Diretorio de checkpoints (default: %(default)s)')
     parser.add_argument('--ckpt-freq', type=int, default=CHECKPOINT_FREQ,
@@ -602,8 +624,10 @@ def main():
                         help='Ignora checkpoints existentes e inicia do zero')
     args = parser.parse_args()
 
-    global MAX_WORKERS, CHECKPOINT_DIR, CHECKPOINT_FREQ
+    global MAX_WORKERS, N_POPULACAO, K_TORNEIO, CHECKPOINT_DIR, CHECKPOINT_FREQ
     MAX_WORKERS = args.workers
+    N_POPULACAO = args.populacao
+    K_TORNEIO = args.torneio
     CHECKPOINT_DIR = Path(args.ckpt_dir)
     CHECKPOINT_FREQ = args.ckpt_freq
     out_dir = Path(args.out)
@@ -700,8 +724,10 @@ def main():
             [df_historico_acumulado, df_nova_ren], ignore_index=True)
         historico_por_geracao[prox] = df_nova
 
-        df_sementes_atual = selecionar_sementes_eht(
-            df_nova_ren, col_sin='fitness_sin', limiar=LIMIAR_CORTE)
+        df_sementes_atual = selecionar_por_torneio(
+            df_nova_ren,
+            rng=random.Random(SEMENTE_BASE + prox),
+        )
 
         if df_sementes_atual.empty:
             motivo_parada = 'sem_sementes'

@@ -150,11 +150,129 @@ comparadas entre os braços A--E (Seção~\ref{sec:delineamento}) para avaliar
 o efeito da seleção por TED e da guia de conjugação na diversidade do
 conjunto gerado.
 
+\section{Loop evolutivo e gerenciamento de população}
+\label{sec:loop-evolutivo}
+
+\subsection{Estrutura do loop}
+
+O gerador opera em gerações discretas. A geração~1 corresponde à base
+original de moléculas; cada geração $g \geq 2$ executa a sequência de
+etapas ilustrada no Algoritmo~\ref{alg:loop}:
+
+\begin{enumerate}
+  \item \textbf{Recombinação}: para cada semente da geração $g-1$,
+        seleciona-se um anel parceiro (por TED máxima ou aleatoriamente,
+        conforme o braço experimental), escolhe-se uma ponte e compõe-se
+        a cadeia SMILES candidata;
+  \item \textbf{Validação e deduplicação}: o candidato é submetido ao
+        pipeline descrito na Seção~\ref{sec:etapa-fragmentos} e descartado
+        se inválido ou já presente no histórico acumulado;
+  \item \textbf{Avaliação de \textit{fitness}}: o indicador de conjugação
+        (Equação~\ref{eq:fitness-sin}) é calculado em paralelo para todos
+        os candidatos válidos da geração;
+  \item \textbf{Seleção por torneio}: escolhem-se $N$ sementes para a
+        geração $g+1$ pelo procedimento descrito na
+        Seção~\ref{subsec:torneio-populacao};
+  \item \textbf{Critério de parada}: verifica-se estagnação, esgotamento
+        de sementes ou alcance do teto de segurança
+        (Seção~\ref{subsec:criterio-parada}).
+\end{enumerate}
+
+\subsection{Seleção por torneio para gerenciamento de população}
+\label{subsec:torneio-populacao}
+
+Após a avaliação de \textit{fitness}, é necessário definir quais moléculas
+geradas na geração $g$ serão usadas como sementes na geração $g+1$. O
+critério deve controlar simultaneamente o tamanho da população (para tornar
+o custo computacional previsível) e a pressão seletiva (para direcionar a
+busca para regiões de maior \textit{fitness}).
+
+Para isso, adota-se a seleção por torneio sobre a função de
+\textit{fitness} senoidal. O procedimento é o seguinte:
+
+\begin{enumerate}
+  \item \textbf{Pré-filtro}: apenas moléculas com $f(\Delta E) > 0$
+        (Equação~\ref{eq:fitness-sin}) são elegíveis como candidatas ao
+        torneio;
+  \item \textbf{Torneio}: repete-se $N$ vezes a seguinte operação:
+        amostra-se aleatoriamente um grupo de $k$ candidatas do conjunto
+        elegível (sem reposição dentro do grupo) e seleciona-se a de maior
+        $f(\Delta E)$; índices já selecionados são rastreados para evitar
+        duplicatas na semente resultante;
+  \item \textbf{Passagem integral}: se $|\text{elegíveis}| \leq N$, todas
+        as elegíveis são retidas sem executar o torneio.
+\end{enumerate}
+
+O mecanismo introduz pressão seletiva proporcional ao tamanho do torneio
+$k$ \cite{goldberg_deb_1991}: valores maiores de $k$ aumentam a
+probabilidade de que a melhor candidata do grupo vença, tornando a
+seleção mais elitista; valores menores preservam mais diversidade. A população resultante tem tamanho
+fixo $N$, tornando o número de chamadas ao avaliador de \textit{fitness}
+previsível entre gerações.
+
+\paragraph{Distinção em relação à seleção de parceiros.}
+Convém distinguir este mecanismo do torneio de parceiros descrito na
+Seção~\ref{subsec:regra-selecao}: aquele torneio opera sobre a TED para
+escolher o anel parceiro mais distante estruturalmente no momento da
+recombinação, enquanto este opera sobre $f(\Delta E)$ para escolher as
+moléculas que sobrevivem para a próxima geração. Os dois mecanismos são
+independentes e controlam aspectos distintos do processo evolutivo.
+
+Os valores padrão adotados são $N = 50$ e $k = 3$, configuráveis pelos
+argumentos \texttt{-{}-populacao} e \texttt{-{}-torneio} do
+\textit{script}. A definição empírica desses valores é discutida na
+Seção~\ref{subsec:bracos}.
+
+\subsection{Critérios de parada}
+\label{subsec:criterio-parada}
+
+O loop encerra quando uma das seguintes condições é satisfeita:
+
+\begin{itemize}
+  \item \textbf{Esgotamento}: nenhuma molécula nova foi gerada na geração
+        $g$ (o espaço combinatório do catálogo corrente foi percorrido);
+  \item \textbf{Ausência de sementes}: nenhuma molécula de $g$ satisfez
+        o pré-filtro $f(\Delta E) > 0$;
+  \item \textbf{Estagnação}: a média de $f(\Delta E)$ nas últimas $J$
+        gerações variou menos que $\delta$; os valores padrão são $J = 6$
+        gerações e $\delta = 5 \times 10^{-4}$;
+  \item \textbf{Teto de segurança}: o número de gerações atingiu o limite
+        $G_{\max}$ (padrão: 40 gerações).
+\end{itemize}
+
+\subsection{Avaliação paralela de \textit{fitness}}
+\label{subsec:avaliacao-paralela}
+
+A avaliação do indicador de conjugação envolve geração de confórmero 3D
+pelo método ETKDG~v3 \cite{riniker_2015} seguida de otimização de geometria
+por MMFF94 \cite{halgren_1996} e cálculo de orbitais moleculares por
+GFN2-xTB \cite{bannwarth_2019}, o que torna cada chamada
+computacionalmente custosa. Para reduzir o tempo por geração, as
+avaliações de todos os candidatos válidos de uma mesma geração são
+distribuídas entre $W$ \textit{threads} via
+\texttt{concurrent.futures.ThreadPoolExecutor} (padrão:
+$W = \min(\text{ncpus}, 4)$).
+
+Como o cálculo GFN2-xTB e o fallback EHT são operações de entrada e saída
+intensiva (acesso a bibliotecas C), a paralelização com \textit{threads}
+evita o \textit{Global Interpreter Lock} do Python durante a maior parte
+do tempo de execução.
+
+\subsection{Checkpoint}
+\label{subsec:checkpoint}
+
+A cada $C$ gerações (padrão: $C = 5$), o estado completo do loop ---
+histórico de moléculas, conjuntos de SMILES canônicos acumulados,
+combinações inválidas memorizadas, sementes correntes e histórico de
+\textit{fitness} --- é serializado em disco no formato \texttt{pickle}. Em
+uma execução subsequente, o \textit{script} detecta o \textit{checkpoint}
+mais recente e retoma o loop a partir dele, tornando o processo
+interrompível sem perda de progresso.
+
 \section{Ambiente e ferramentas computacionais}
 \label{sec:ambiente-ferramentas}
 
-O pipeline é implementado em Python~3.10 no ambiente conda \texttt{xtb-env}
-(Miniforge3). As principais dependências são:
+O pipeline é implementado em Python~3.10, com as principais dependências:
 
 \begin{itemize}
   \item \textbf{RDKit} \cite{rdkit}: manipulação de SMILES, sanitização,
@@ -171,10 +289,12 @@ O pipeline é implementado em Python~3.10 no ambiente conda \texttt{xtb-env}
 \end{itemize}
 
 Todos os experimentos são executados em um único computador com Windows~10
-(x86-64). Os parâmetros globais do experimento (tamanho da população,
-número de gerações, critério de estagnação, hiperparâmetros da função de
-\textit{fitness}) são centralizados em uma única célula de configuração do
-\textit{notebook}, de modo a garantir reprodutibilidade.
+(x86-64). Os hiperparâmetros do experimento (tamanho da população $N$,
+tamanho do torneio $k$, número máximo de gerações $G_{\max}$, critério de
+estagnação $J$ e $\delta$, e parâmetros da função de \textit{fitness} $P$
+e $\phi$) são configurados via argumentos de linha de comando do
+\textit{script} \texttt{geracao\_xtb\_uvvis.py}, de modo a garantir
+reprodutibilidade e facilitar a ablação de hiperparâmetros.
 
 \section{Delineamento experimental}
 \label{sec:delineamento}
