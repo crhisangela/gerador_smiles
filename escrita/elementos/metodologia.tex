@@ -12,12 +12,65 @@ química dos candidatos gerados; (\textit{iv})~seleção de parceiros por
 distância estrutural (TED); e (\textit{v})~avaliação espectroscópica por
 indicador de conjugação calculado por método semiempírico.
 
-% TODO: inserir figura do pipeline
 \begin{figure}[htb]
   \centering
-  % \includegraphics[width=\textwidth]{figuras/pipeline_visao_geral.pdf}
-  \caption{Visão geral das etapas do pipeline de geração molecular proposto.
-           As caixas tracejadas indicam etapas ainda em fase de validação.}
+  \begin{tikzpicture}[
+    >=Stealth,
+    box/.style={rectangle, draw=black, thick,
+                minimum width=7cm, minimum height=0.9cm,
+                align=center, font=\small, fill=white, inner sep=5pt},
+    dbox/.style={rectangle, draw=black, thick, dashed,
+                 minimum width=7cm, minimum height=0.9cm,
+                 align=center, font=\small, fill=white, inner sep=5pt},
+    arr/.style={->, thick},
+    note/.style={font=\scriptsize, align=center}
+  ]
+
+  \node[box] (cat)
+      {\textbf{(i)}~Catálogo de fragmentos\\[1pt]
+       {\scriptsize Anéis · Substituintes · Pontes}};
+  \node[dbox, below=0.5cm of cat] (ted)
+      {\textbf{(iv)}~Seleção do parceiro por TED\\[1pt]
+       {\scriptsize Zhang--Shasha normalizada}};
+  \node[box,  below=0.5cm of ted] (rec)
+      {\textbf{(ii)}~Recombinação $\text{anel}_1$--ponte--$\text{anel}_2$};
+  \node[box,  below=0.5cm of rec] (val)
+      {\textbf{(iii)}~Validação química\\[1pt]
+       {\scriptsize PAINS · valência · sanitização}};
+  \node[dbox, below=0.5cm of val] (xtb)
+      {\textbf{(v)}~Avaliação GFN2-xTB\\[1pt]
+       {\scriptsize gap HOMO-LUMO · \textit{fitness} senoidal}};
+  \node[box,  below=0.5cm of xtb] (tor)
+      {Seleção por torneio ($k=3$,\;$N=50$)};
+  \node[box,  below=0.5cm of tor] (out)
+      {Critério de parada $\to$ Resultado final};
+
+  \draw[arr] (cat)      -- node[right, note] {sementes iniciais} (ted);
+  \draw[arr] (ted)      -- (rec);
+  \draw[arr] (rec)      -- (val);
+  \draw[arr] (val)      -- (xtb);
+  \draw[arr] (xtb)      -- (tor);
+  \draw[arr] (tor)      -- (out);
+
+  \coordinate (R1) at ($(tor.east)+(1.5,0)$);
+  \coordinate (R2) at ($(ted.east)+(1.5,0)$);
+  \draw[arr] (tor.east) -- (R1) --
+      node[right, note, pos=0.5] {novas sementes\\($g{+}1$)}
+      (R2) -- (ted.east);
+
+  \begin{scope}[on background layer]
+    \node[draw=gray!50, dashed, rounded corners=4pt,
+          fill=gray!10, inner sep=10pt,
+          fit=(ted)(tor)] {};
+  \end{scope}
+
+  \end{tikzpicture}
+  \caption{Visão geral do pipeline de geração molecular.
+           A região sombreada representa o loop evolutivo (gerações
+           $g = 2, 3, \ldots$). As caixas tracejadas indicam etapas
+           ainda em fase de validação. A etapa~(\textit{iv}) é executada
+           antes da recombinação e usa a distância Zhang--Shasha pré-computada
+           para selecionar o parceiro de cada semente.}
   \label{fig:pipeline-visao-geral}
 \end{figure}
 

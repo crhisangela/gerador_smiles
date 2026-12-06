@@ -1,18 +1,169 @@
 \chapter{Justificativa da Escolha Metodológica}
 \label{cap:justificativa-metodologica}
 
+Este capítulo discute as razões pelas quais as escolhas metodológicas centrais
+deste trabalho — recombinação de fragmentos com representação hierárquica em
+árvore e uso da \textit{Tree Edit Distance} (TED) como critério de seleção de
+parceiros — são adequadas ao problema proposto, e quais são suas limitações
+reconhecidas.
+
+% ------------------------------------------------------------------
 \section{Por que recombinação de fragmentos e árvores}
+\label{sec:justificativa-fragmentos}
+% ------------------------------------------------------------------
 
+A geração molecular baseada em fragmentos parte do princípio de que moléculas
+podem ser construídas pela combinação de subestruturas químicas previamente
+validadas~\cite{jensen_2019}. Em contraste com métodos baseados em redes
+neurais --- autoencoders variacionais~\cite{gomez_bombarelli_2018,jin_2018},
+redes adversárias~\cite{guimaraes_2017,decao_kipf_2018} e aprendizado por
+reforço~\cite{olivecrona_2017,you_2018} ---, a abordagem por fragmentos não
+requer uma base de treinamento e garante validade química \textit{por
+construção}: cada candidato é montado a partir de unidades sintéticas cujas
+valências e compatibilidades foram previamente verificadas. Isso reduz a
+fração de SMILES inválidos e facilita a interpretação estrutural de cada
+resultado.
 
+Para o problema específico deste trabalho — gerar cromóforos com absorção
+UV-Vis controlada —, a restrição ao padrão
+\textit{anel\textsubscript{1}--ponte--anel\textsubscript{2}} é natural: a
+literatura de corantes orgânicos e materiais optoeletrônicos descreve
+extensamente sistemas em que dois anéis aromáticos são conectados por uma
+ponte conjugada, e a extensão desse sistema $\pi$ determina diretamente a
+energia de excitação~\cite{ostroverkhova_2016,rocha_2018}. A construção
+modular sobre esse padrão permite explorar sistematicamente o espaço de
+combinações de anéis, substituintes e pontes sem perder o controle sobre a
+classe química gerada.
 
+A representação de cada anel e seus substituintes como uma árvore ordenada
+(\textit{anel} $\to$ \textit{posição} $\to$ \textit{fragmento}) é motivada
+pela estrutura hierárquica natural do problema: um anel tem posições de
+substituição, e cada posição pode receber zero ou um fragmento. Essa
+representação é uniforme — toda molécula do catálogo é descrita por exatamente
+o mesmo esquema de três níveis —, o que torna a comparação entre árvores
+direta e sem ambiguidade. Representações hierárquicas análogas foram adotadas
+no JT-VAE~\cite{jin_2018}, no \textit{Reversible Junction Tree}~\cite{ishitani_2022}
+e no MOLDR~\cite{yamada_2023}, que igualmente decompõem moléculas em árvores
+de subestruturas para geração e otimização. A diferença deste trabalho em
+relação a esses métodos é que a árvore não é usada como representação latente
+para uma rede neural, mas como objeto de comparação direta para seleção
+de parceiros de recombinação.
+
+% ------------------------------------------------------------------
 \section{Por que a TED e não outras medidas de distância}
+\label{sec:justificativa-ted}
+% ------------------------------------------------------------------
 
+A escolha do critério de distância estrutural para selecionar o parceiro de
+recombinação de cada anel-semente determina diretamente a diversidade e a
+novidade do conjunto gerado. As alternativas consideradas foram:
 
-\begin{itemize}
+\begin{enumerate}
 
-\end{itemize}
+  \item \textbf{Similaridade de Tanimoto sobre \textit{fingerprints} ECFP}
+  \cite{morgan_1965}: mede similaridade molecular global a nível atômico.
+  Captura semelhança química geral, mas não reflete a organização hierárquica
+  do catálogo --- dois anéis com o mesmo núcleo mas substituintes diferentes
+  podem ter Tanimoto elevado mesmo sendo estruturalmente distintos na
+  representação anel-posição-fragmento adotada.
 
+  \item \textbf{Distância de Levenshtein sobre SMILES}: opera sobre a
+  representação linear, que é sensível à ordem de enumeração dos átomos. Um
+  mesmo anel pode ter SMILES distintos dependendo do átomo inicial, tornando
+  a distância arbitrária e instável~\cite{weininger_1988}.
 
+  \item \textbf{Distância de edição sobre grafos moleculares}: generalização
+  da TED para grafos, que capturaria a estrutura completa da molécula. Porém,
+  o problema de edição de grafos é NP-difícil em geral~\cite{bille_2005}, o
+  que inviabiliza o pré-cálculo para catálogos de tamanho relevante.
 
+  \item \textbf{Amostragem aleatória de parceiros} (ausência de critério
+  estrutural): utilizada em métodos de algoritmo genético sem pressão
+  direcionada~\cite{jensen_2019}. Pode gerar diversidade, mas não garante que
+  as combinações exploram regiões estruturalmente afastadas do espaço.
+
+\end{enumerate}
+
+A TED sobre árvores ordenadas, calculada pelo algoritmo de
+Zhang--Shasha~\cite{zhang_shasha_1989}, oferece um compromisso entre
+expressividade e tratabilidade: tem complexidade polinomial ($O(n^2 m^2)$ no
+pior caso, onde $n$ e $m$ são os tamanhos das árvores), opera diretamente na
+representação hierárquica adotada e é pré-computável para catálogos finitos.
+Mais importante, ela mede a distância no nível de abstração correto para o
+problema: dois anéis com o mesmo núcleo mas substituintes diferentes têm TED
+pequena, enquanto dois anéis com núcleos distintos têm TED grande — ao
+contrário da Tanimoto molecular, que é sensível a todas as subestruturas
+presentes na molécula montada.
+
+A aplicabilidade da TED a estruturas de caráter químico foi demonstrada por
+\citeonline{genheden_2021}, que a usaram para agrupar rotas sintéticas
+representadas como árvores de reações, obtendo agrupamentos quimicamente
+intuitivos com tempo médio de 6~s por composto. Naquele trabalho, o custo de
+substituição entre dois nós foi definido como a distância de Jaccard entre
+\textit{fingerprints} ECFP4~\cite{morgan_1965} dos fragmentos correspondentes
+--- uma variante que pode ser aplicada também à TED deste trabalho para tornar
+a comparação sensível à similaridade química entre fragmentos, não apenas à
+identidade. Em um domínio distinto, \citeonline{cooking_2025} usaram o
+algoritmo de Zhang--Shasha para recombivar receitas representadas como árvores,
+obtendo resultados mais diversos e mais novos do que a geração direta por
+modelos de linguagem. Esse resultado motiva o uso da TED como operador de
+recombinação controlada neste trabalho.
+
+A escolha de árvores \textit{ordenadas} (nós filhos com ordem definida pela
+posição de substituição) é uma simplificação consciente: o algoritmo de
+Zhang--Shasha é exato para árvores ordenadas, enquanto a versão não-ordenada é
+NP-difícil~\cite{zhang_statman_shasha_1992}. Como os substituintes estão
+associados a posições numeradas do anel, a ordenação por número de posição é
+quimicamente fundamentada e remove a arbitrariedade de ordem.
+
+% ------------------------------------------------------------------
 \section{Limitações reconhecidas}
+\label{sec:limitacoes}
+% ------------------------------------------------------------------
 
+A abordagem proposta apresenta limitações que devem ser consideradas na
+interpretação dos resultados:
+
+\begin{enumerate}
+
+  \item \textbf{TED como aproximação estrutural}: a TED sobre a árvore
+  anel--posição--fragmento mede distância entre representações, não entre
+  propriedades eletrônicas. Dois anéis estruturalmente próximos na TED podem
+  ter perfis de absorção muito diferentes, e a seleção por TED não garante
+  diversidade espectroscópica — apenas diversidade estrutural no espaço de
+  fragmentos.
+
+  \item \textbf{\textit{Fitness} como \textit{proxy} do espectro}: o
+  gap HOMO-LUMO calculado por GFN2-xTB~\cite{bannwarth_2019} é um indicador
+  do comprimento de onda de absorção do estado fundamental ao estado excitado
+  de mais baixa energia. A correlação entre esse gap e a energia mínima de
+  absorção é bem estabelecida para moléculas orgânicas pequenas~\cite{lupo_pasini_2023},
+  mas o gap não equivale ao espectro completo: moléculas com o mesmo gap podem
+  ter intensidades, formas de banda e comprimentos de onda de pico distintos,
+  especialmente quando estados de carga por transferência estão envolvidos.
+
+  \item \textbf{Ausência de aprendizado entre gerações}: o loop evolutivo
+  utiliza apenas as moléculas da geração corrente como sementes para a
+  seguinte. Não há mecanismo de memória que aprenda, ao longo das gerações,
+  quais subestruturas estão associadas a fitness elevado. Abordagens como
+  modelos substitutos~\cite{yoo_2023} ou mineração de subgrafos
+  frequentes~\cite{yamada_2023} poderiam enriquecer gerações futuras com esse
+  conhecimento acumulado.
+
+  \item \textbf{Filtros PAINS}: a aplicação do filtro PAINS~\cite{baell_2010}
+  pode remover cromóforos UV-Vis legítimos, pois parte dos padrões PAINS foi
+  definida com base em interferência em ensaios ópticos (\textit{AlphaScreen}),
+  incluindo corantes com absorção na faixa visível. Para o contexto deste
+  trabalho — geração de cromóforos, não triagem para \textit{drug discovery}
+  --- o filtro é aplicado com penalidade nula ($\text{fator}_\text{PAINS} =
+  1{,}0$), de modo que moléculas flagadas são retidas na população, mas o
+  conflito conceitual permanece.
+
+  \item \textbf{Tamanho do catálogo e cobertura}: o catálogo de fragmentos é
+  fixo. Subestruturas não representadas nele nunca são geradas, o que limita
+  a diversidade estrutural máxima alcançável. A expansão dinâmica do catálogo
+  por mineração de subgrafos frequentes nas moléculas de alta \textit{fitness}
+  acumuladas~\cite{yamada_2023} é uma extensão natural, mas está fora do
+  escopo desta versão.
+
+\end{enumerate}
