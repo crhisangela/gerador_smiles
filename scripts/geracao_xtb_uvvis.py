@@ -602,6 +602,8 @@ def gerar_plots(df_met, historico_por_geracao, n_base, out_dir):
 
 
 def main():
+    global MAX_WORKERS, N_POPULACAO, K_TORNEIO, CHECKPOINT_DIR, CHECKPOINT_FREQ
+
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--base', default=CAMINHO_BASE,
@@ -624,7 +626,6 @@ def main():
                         help='Ignora checkpoints existentes e inicia do zero')
     args = parser.parse_args()
 
-    global MAX_WORKERS, N_POPULACAO, K_TORNEIO, CHECKPOINT_DIR, CHECKPOINT_FREQ
     MAX_WORKERS = args.workers
     N_POPULACAO = args.populacao
     K_TORNEIO = args.torneio
