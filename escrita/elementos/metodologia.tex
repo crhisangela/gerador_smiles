@@ -1,0 +1,289 @@
+\chapter{Metodologia Proposta}
+\label{cap:metodologia}
+
+\section{Visão geral do pipeline}
+\label{sec:visao-geral-pipeline}
+
+O pipeline proposto é composto por cinco etapas sequenciais, ilustradas na
+Figura~\ref{fig:pipeline-visao-geral}: (\textit{i})~construção do catálogo de
+fragmentos; (\textit{ii})~recombinação combinatória dos fragmentos na forma
+\textit{anel}--\textit{ponte}--\textit{anel}; (\textit{iii})~validação
+química dos candidatos gerados; (\textit{iv})~seleção de parceiros por
+distância estrutural (TED); e (\textit{v})~avaliação espectroscópica por
+indicador de conjugação calculado por método semiempírico.
+
+% TODO: inserir figura do pipeline
+\begin{figure}[htb]
+  \centering
+  % \includegraphics[width=\textwidth]{figuras/pipeline_visao_geral.pdf}
+  \caption{Visão geral das etapas do pipeline de geração molecular proposto.
+           As caixas tracejadas indicam etapas ainda em fase de validação.}
+  \label{fig:pipeline-visao-geral}
+\end{figure}
+
+As etapas \textit{i}--\textit{iii} foram integralmente implementadas e
+constituem a infraestrutura de geração descrita no
+Capítulo~\ref{cap:resultados-preliminares}. A etapa \textit{iv} (seleção por
+TED) é o núcleo metodológico a ser avaliado pelo experimento controlado
+(Seção~\ref{sec:delineamento}). A etapa \textit{v} está operacional em
+modalidade de triagem (cálculo do indicador de conjugação via
+GFN2-xTB\footnote{Versão \texttt{xtb-python} 22.1 com \textit{fallback}
+para \texttt{tblite} e \texttt{rdEHTTools}.}) e será aprofundada na etapa de
+validação espectroscópica (Seção~\ref{sec:validacao}).
+
+\section{Geração de fragmentos e combinação}
+\label{sec:etapa-fragmentos}
+
+\subsection{Catálogo de fragmentos}
+
+O catálogo é construído a partir da base
+\texttt{banco\_smiles\_aromatizados.parquet}, que contém moléculas validadas
+com dois anéis (\texttt{Anel1}, \texttt{Anel2}) e pontes. Os fragmentos são
+organizados em três categorias:
+
+\begin{enumerate}
+  \item \textbf{Anéis}: sistemas aromáticos de cinco ou seis membros, com ou
+        sem heteroátomos (N, O, S), que constituem os núcleos cromóforos
+        candidatos;
+  \item \textbf{Substituintes} (\textit{auxocromos}): grupos funcionais
+        ligados aos anéis em posições de substituição predefinidas, como
+        grupos doadores e retiradores de elétrons, que modulam a extensão da
+        conjugação;
+  \item \textbf{Pontes}: unidades de ligação conjugada (duplas ou triplas
+        ligações, grupos vinilênicos, azo e similares) que conectam os dois
+        anéis e prolongam o sistema $\pi$.
+\end{enumerate}
+
+\subsection{Procedimento de recombinação}
+
+Cada molécula candidata é montada na forma \textit{anel$_1$--ponte--anel$_2$}:
+seleciona-se um anel-semente, seleciona-se o anel parceiro (aleatoriamente ou
+por TED, conforme o braço do experimento), escolhe-se uma ponte e compõe-se a
+cadeia SMILES com os substituintes de cada anel nas posições disponíveis. O
+processo gera uma cadeia SMILES candidata que é submetida ao pipeline de
+validação química.
+
+\subsection{Validação química e deduplicação}
+
+A validade de cada candidato é verificada pela sequência:
+(\textit{a})~verificação de valência; (\textit{b})~sanitização pela RDKit
+\cite{rdkit}; (\textit{c})~aromatização \textit{Kekulé} → aromatizada.
+Candidatos inválidos são descartados e o procedimento tenta uma nova
+combinação (máximo de $k$ tentativas por geração, com $k$ como
+hiperparâmetro). O conjunto gerado é deduplicado por canonicalização do
+SMILES (\texttt{Chem.MolToSmiles} com \texttt{canonical=True}), de modo que
+estruturas isomorfas com representações distintas não sejam contadas mais de
+uma vez.
+
+Adicionalmente, moléculas que contêm subestruturas pertencentes às listas de
+alerta PAINS (\textit{Pan-Assay Interference Compounds}) \cite{baell_2010}
+são marcadas antes do cálculo quântico, o que permite distinguir o custo de
+rejeição por invalidade química do custo de rejeição por alerta
+estrutural.\footnote{O fator de penalização PAINS não é aplicado como
+componente da função de \textit{fitness}, mas como pré-filtro de triagem,
+para evitar custo computacional desnecessário com estruturas conhecidamente
+problemáticas.}
+
+\section{Representação estrutural em árvore}
+\label{sec:representacao-estrutural}
+
+\subsection{Definição da árvore de fragmentos}
+
+Cada anel e seus substituintes são representados como uma árvore ordenada de
+três níveis:
+
+\begin{itemize}
+  \item \textbf{Raiz}: o anel (identificador canônico do SMILES do anel);
+  \item \textbf{Nível 1 (posições)}: nós que representam as posições de
+        substituição disponíveis no anel, numeradas de forma uniforme e
+        independente da numeração arbitrária do SMILES original;
+  \item \textbf{Nível 2 (fragmentos)}: nós folha que representam o
+        substituinte inserido em cada posição (ou um nó nulo \texttt{H} se a
+        posição estiver desocupada).
+\end{itemize}
+
+A ordem dos filhos de cada nó de posição é determinada por uma função de
+ordenação canônica baseada em propriedades do substituinte (peso atômico
+médio do fragmento), de modo que a árvore resultante seja única para cada
+configuração química independentemente da ordem em que os fragmentos foram
+inseridos. Esse passo é necessário porque o algoritmo de Zhang--Shasha
+pressupõe árvores ordenadas \cite{zhang_shasha_1989}: sem ordenação
+canônica, a TED calculada dependeria da numeração arbitrária das posições no
+SMILES do anel, e dois anéis quimicamente idênticos com numerações distintas
+teriam distância diferente de zero.
+
+\subsection{Algoritmo de Zhang--Shasha}
+
+A distância de edição de árvores (TED) entre duas árvores $T_1$ e $T_2$ é
+definida como o custo mínimo de uma sequência de operações de edição sobre
+nós --- inserção, remoção e substituição --- que transforma $T_1$ em $T_2$
+\cite{zhang_shasha_1989}. As operações têm custo unitário (modelo de custo
+uniforme). Para árvores ordenadas, o algoritmo de Zhang--Shasha resolve o
+problema em $O(|T_1| \cdot |T_2| \cdot \min(\text{dep}(T_1),
+\text{lev}(T_1)) \cdot \min(\text{dep}(T_2), \text{lev}(T_2)))$ no caso
+geral, onde $\text{dep}$ e $\text{lev}$ denotam, respectivamente, a
+profundidade e o número de folhas da árvore \cite{bille_2005}.
+
+Como o catálogo de fragmentos é finito, a matriz de distâncias entre todos os
+pares de anéis é pré-calculada uma única vez antes do início do experimento e
+armazenada em disco. O custo de pré-cálculo é de $O(N^2)$ pares, onde $N$ é
+o número de anéis distintos no catálogo, e o custo de consulta durante a
+geração é $O(1)$.
+
+\section{Avaliação de diversidade estrutural}
+\label{sec:avaliacao-diversidade}
+
+A diversidade do conjunto gerado é mensurada por duas métricas
+complementares:
+
+\begin{enumerate}
+  \item \textbf{TED média do conjunto}: média das TED por pares calculadas
+        sobre uma amostra aleatória de pares de moléculas do conjunto gerado.
+        Valores maiores indicam maior diversidade estrutural;
+  \item \textbf{Taxa de deduplicação}: proporção de candidatos descartados
+        por duplicidade após canonicalização, que mede a redundância do
+        processo de geração.
+\end{enumerate}
+
+Essas métricas são calculadas ao término de cada braço experimental e
+comparadas entre os braços A--E (Seção~\ref{sec:delineamento}) para avaliar
+o efeito da seleção por TED e da guia de conjugação na diversidade do
+conjunto gerado.
+
+\section{Ambiente e ferramentas computacionais}
+\label{sec:ambiente-ferramentas}
+
+O pipeline é implementado em Python~3.10 no ambiente conda \texttt{xtb-env}
+(Miniforge3). As principais dependências são:
+
+\begin{itemize}
+  \item \textbf{RDKit} \cite{rdkit}: manipulação de SMILES, sanitização,
+        verificação de valência, canonicalização e pré-filtro PAINS;
+  \item \textbf{zss} (implementação de Zhang--Shasha para Python): cálculo
+        da TED entre árvores de fragmentos;
+  \item \textbf{xtb-python} 22.1 (GFN2-xTB) com \textit{fallback} para
+        \texttt{tblite} e \texttt{rdEHTTools}: cálculo dos orbitais
+        moleculares para o indicador de conjugação;
+  \item \textbf{pandas}: armazenamento e manipulação do conjunto gerado em
+        formato Parquet;
+  \item \textbf{concurrent.futures.ThreadPoolExecutor}: paralelização do
+        cálculo de \textit{fitness} entre candidatos de uma mesma geração.
+\end{itemize}
+
+Todos os experimentos são executados em um único computador com Windows~10
+(x86-64). Os parâmetros globais do experimento (tamanho da população,
+número de gerações, critério de estagnação, hiperparâmetros da função de
+\textit{fitness}) são centralizados em uma única célula de configuração do
+\textit{notebook}, de modo a garantir reprodutibilidade.
+
+\section{Delineamento experimental}
+\label{sec:delineamento}
+
+\subsection{Regra de seleção de parceiros}
+\label{subsec:regra-selecao}
+
+Para cada anel-semente $r_i$ em uma geração, o anel parceiro $r_j$ é
+selecionado de acordo com a condição do braço experimental:
+
+\begin{itemize}
+  \item \textbf{Sem TED (braços A e C)}: $r_j$ é amostrado uniformemente ao
+        acaso do catálogo de anéis;
+  \item \textbf{Com TED (braços B e D)}: seleciona-se, por torneio sobre
+        uma amostra de $m$ candidatos do catálogo, o anel $r_j$ que maximiza
+        $\text{TED}(r_i, r_j)$ --- ou seja, o parceiro estruturalmente mais
+        distante do semente dentro da amostra.
+\end{itemize}
+
+O tamanho do torneio $m$ é um hiperparâmetro do experimento. A seleção por
+torneio introduz pressão seletiva de diversidade sem requerer o percurso
+exaustivo do catálogo.
+
+\subsection{Observação preliminar sobre a TED nas árvores atuais}
+\label{subsec:ted-observacao}
+
+A representação em árvore descrita na Seção~\ref{sec:representacao-estrutural}
+ainda não inclui a ordenação canônica plena dos nós de posição. Na versão
+atual, a posição é representada pelo \textit{offset} na string SMILES do
+anel, que é arbitrário. Isso significa que, nas execuções preliminares, a
+TED calculada pode variar para o mesmo par de anéis dependendo da forma como
+o SMILES foi gerado. Os experimentos planejados (braços A--E) serão
+executados somente após a implementação da ordenação canônica, de modo a
+garantir que a TED reflita efetivamente a diferença química entre os anéis e
+seus substituintes.
+
+\subsection{Braços do experimento}
+\label{subsec:bracos}
+
+O experimento é organizado em cinco braços, conforme a
+Tabela~\ref{tab:bracos-experimento}, que variam dois fatores independentes:
+a regra de seleção de parceiros (aleatória \textit{versus} TED) e a presença
+da guia de conjugação como componente do \textit{fitness}.
+
+\begin{table}[htb]
+  \centering
+  \caption{Braços do delineamento experimental. O símbolo \checkmark\ indica
+           que o fator está ativo no braço.}
+  \label{tab:bracos-experimento}
+  \begin{tabular}{clcc}
+    \hline
+    \textbf{Braço} & \textbf{Descrição} & \textbf{Seleção TED} & \textbf{Guia conjugação} \\
+    \hline
+    A & Linha de base (aleatório puro) & & \\
+    B & Seleção por TED sem guia & \checkmark & \\
+    C & Aleatório com guia de conjugação & & \checkmark \\
+    D & TED com guia de conjugação & \checkmark & \checkmark \\
+    E & Concorrente sem árvore (distância por \textit{fingerprint} Tanimoto) & & \\
+    \hline
+  \end{tabular}
+\end{table}
+
+O braço~A serve de linha de base para isolar o efeito de cada fator. O
+braço~E é um concorrente que usa distância de Tanimoto sobre \textit{Morgan
+fingerprints} como critério de seleção de parceiros, substituindo a TED por
+uma medida de similaridade molecular estabelecida \cite{morgan_1965}; ele
+permite avaliar se o ganho de diversidade (caso observado no braço~B) é
+específico da representação hierárquica ou se qualquer medida de distância
+produziria resultado semelhante.
+
+Todos os braços são executados com o mesmo número de gerações, o mesmo
+tamanho de população e o mesmo catálogo de fragmentos. O tamanho da
+população é fixado de modo a controlar o número total de chamadas ao
+avaliador de \textit{fitness}, garantindo comparação justa entre braços com
+e sem seleção por TED.
+
+\section{Validação espectroscópica}
+\label{sec:validacao}
+
+\subsection{Indicador de conjugação (triagem)}
+
+O indicador de conjugação de cada candidato é calculado como a diferença
+HOMO--LUMO (lacuna de banda, em eV) obtida por GFN2-xTB \cite{grimme_2017}.
+A lacuna é convertida de Hartree para eV pelo fator $27{,}2114$~eV/Ha. A
+partir da lacuna $\Delta E$, define-se a função de \textit{fitness} senoidal:
+
+\begin{equation}
+  f(\Delta E) = \sin\!\left(\frac{2\pi\,(\Delta E - \phi)}{P}\right),
+  \label{eq:fitness-sin}
+\end{equation}
+
+\noindent onde $P = 2{,}5$~eV é o período e $\phi = 1{,}75$~eV é a fase. A
+função $f$ assume valor máximo ($+1$) para lacunas associadas à região
+UV-Vis visível e mínimo ($-1$) para lacunas fora dessa janela, o que permite
+usá-la tanto para triagem (\textit{fitness}~$> 0$) quanto para ordenação dos
+candidatos dentro da janela de interesse. Moléculas com alerta PAINS são
+excluídas antes do cálculo GFN2-xTB.
+
+\subsection{Validação por xTB/sTDA e calibração por TD-DFT}
+
+Para um subconjunto dos candidatos com maior \textit{fitness} obtidos nos
+braços D e B, o espectro UV-Vis será estimado pelo método sTDA
+(\textit{Simplified Tamm-Dancoff Approximation}) \cite{grimme_2013}, usando
+os orbitais GFN2-xTB como ponto de partida. Os comprimentos de onda de
+absorção máxima ($\lambda_{\max}$) preditos por sTDA serão comparados com os
+obtidos por TD-DFT (B3LYP/6-31G(d), com solvente implícito PCM) para uma
+amoção representativa de dez moléculas, o que permitirá estimar o erro
+sistemático do indicador semiempírico e calibrá-lo para a janela de absorção
+alvo.
+
+% TODO: definir a lista de moléculas de referência para calibração TD-DFT
+% e o critério de seleção do subconjunto para sTDA.
