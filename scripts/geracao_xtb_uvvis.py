@@ -40,10 +40,6 @@ try:
 except ImportError:
     _TQDM = False
 
-random.seed(42)
-np.random.seed(42)
-
-# ── Backend de fitness (xTB -> tblite -> EHT) ─────────────────────────────────
 _BACKEND = None
 _BOHR = 1.8897259886
 _HARTREE_EV = 27.21138602
@@ -66,22 +62,6 @@ if _BACKEND is None:
     from rdkit.Chem import rdEHTTools as _rdEHT
     _BACKEND = 'eht'
 
-# ── SA Score ──────────────────────────────────────────────────────────────────
-_SA_DISPONIVEL = False
-_sascorer = None
-try:
-    from rdkit.Contrib.SA_Score import sascorer as _sascorer
-    _SA_DISPONIVEL = True
-except ImportError:
-    try:
-        from rdkit.Chem import RDConfig
-        sys.path.append(os.path.join(RDConfig.RDContribDir, 'SA_Score'))
-        import sascorer as _sascorer
-        _SA_DISPONIVEL = True
-    except Exception:
-        pass
-
-# ── Hiperparametros (podem ser sobrepostos via CLI) ───────────────────────────
 SIN_PERIODO = 2.5
 SIN_FASE = 1.75
 LIMIAR_CORTE = 0.0
@@ -100,8 +80,6 @@ CHECKPOINT_FREQ = 5
 
 CAMINHO_BASE = 'data/banco_smiles_aromatizados.parquet'
 
-
-# ── Arvore TED ────────────────────────────────────────────────────────────────
 
 def _valor_valido(v):
     return pd.notna(v) and str(v).strip() not in {'', 'nan', 'None'}
@@ -131,8 +109,6 @@ def ted_normalizada(a, b):
     return d / max(_tamanho_arvore(a), _tamanho_arvore(b), 1)
 
 
-# ── Catalogo de aneis e pontes ────────────────────────────────────────────────
-
 def extrair_catalogo_aneis(df, sufixo):
     colunas = {
         'base':              f'SMILES_Base_Anel{sufixo}',
@@ -160,8 +136,6 @@ MAPA_COLUNAS = {
     'frag3_Anel2': 'Frag_Estrutura_3_Anel2', 'pos3_Anel2': 'Posicao_3_Anel2',
 }
 
-
-# ── Validacao e canonicalizacao ───────────────────────────────────────────────
 
 def substituir_numeracao_anel(smiles, de='1', para='2'):
     return smiles.replace(de, para)
@@ -196,8 +170,6 @@ def aromatizar_aneis_6_membros(smiles):
     return Chem.MolToSmiles(mol)
 
 
-# ── Geometria 3D ──────────────────────────────────────────────────────────────
-
 def _geometria_3d(smiles):
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
@@ -213,8 +185,6 @@ def _geometria_3d(smiles):
     AllChem.MMFFOptimizeMolecule(mol3d)
     return mol3d
 
-
-# ── HOMO/LUMO por backend ─────────────────────────────────────────────────────
 
 def _homo_lumo_xtb(mol3d):
     try:
@@ -279,8 +249,6 @@ def _homo_lumo_eht(mol3d):
 _HOMO_LUMO_FN = {'xtb': _homo_lumo_xtb, 'tblite': _homo_lumo_tblite, 'eht': _homo_lumo_eht}
 
 
-# ── Fitness senoidal ──────────────────────────────────────────────────────────
-
 def calcular_fitness_eht(smiles, periodo=None, fase=None):
     if periodo is None:
         periodo = SIN_PERIODO
@@ -339,8 +307,6 @@ def detectar_estagnacao(historico, janela=None, delta=None):
     return (max(recentes) - min(recentes)) < delta
 
 
-# ── Checkpoint ────────────────────────────────────────────────────────────────
-
 def salvar_checkpoint(geracao, estado, ckpt_dir=None):
     if ckpt_dir is None:
         ckpt_dir = CHECKPOINT_DIR
@@ -360,8 +326,6 @@ def carregar_ultimo_checkpoint(ckpt_dir=None):
     with open(arqs[-1], 'rb') as f:
         return pickle.load(f)
 
-
-# ── Uma geracao do loop evolutivo ─────────────────────────────────────────────
 
 def rodar_uma_geracao(
     df_sementes,
@@ -534,8 +498,6 @@ def rodar_uma_geracao(
     return df_ger, estatisticas
 
 
-# ── Plots ─────────────────────────────────────────────────────────────────────
-
 _PALETA = {
     'azul': '#2a78d6', 'laranja': '#eb6834', 'verde': '#2aad6a',
     'grade': '#e1e0d9', 'eixo': '#c3c2b7',
@@ -621,8 +583,6 @@ def gerar_plots(df_met, historico_por_geracao, n_base, out_dir):
         plt.close()
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -649,7 +609,6 @@ def main():
     out_dir = Path(args.out)
 
     print(f'Backend de fitness : {_BACKEND.upper()}')
-    print(f'SA Score           : {"disponivel" if _SA_DISPONIVEL else "indisponivel"}')
     print(f'Workers            : {MAX_WORKERS}')
     print()
 
@@ -663,15 +622,6 @@ def main():
         if mol is not None:
             canonicosbase_aromatico.add(Chem.MolToSmiles(mol, canonical=True))
 
-    catalogo_bruto = pd.concat(
-        [extrair_catalogo_aneis(df_base, 1), extrair_catalogo_aneis(df_base, 2)],
-        ignore_index=True,
-    )
-    catalogo_aneis = (
-        catalogo_bruto.drop_duplicates(subset='smiles_modificado').reset_index(drop=True)
-    )
-    print(f'Aneis unicos       : {len(catalogo_aneis):,}')
-
     catalogo_pontes = (
         df_base[['ID_Ponte', 'Ponte_Estrutura']]
         .dropna().drop_duplicates().reset_index(drop=True)
@@ -683,7 +633,6 @@ def main():
     print(f'Pontes distintas   : {len(catalogo_pontes_lista):,}')
     print()
 
-    # Checkpoint ou inicio do zero
     _ckpt = None if args.sem_checkpoint else carregar_ultimo_checkpoint()
     if _ckpt is not None:
         historico_por_geracao = _ckpt['historico_por_geracao']
@@ -781,9 +730,6 @@ def main():
     else:
         motivo_parada = 'teto_de_seguranca'
 
-    ultima_geracao = prox
-
-    # Resumo
     df_met = pd.DataFrame(metricas_geracoes)
     tot_cand = int(df_met['candidatos_gerados'].sum()) if not df_met.empty else 0
     tot_novas = int(df_met['moleculas_novas'].sum()) if not df_met.empty else 0
@@ -808,7 +754,6 @@ def main():
     print(f'  Motivo da parada:                 {motivo_parada}')
     print('=' * 72)
 
-    # Salvar resultados
     out_dir.mkdir(parents=True, exist_ok=True)
     arq_met = out_dir / 'metricas_geracoes_xtb.parquet'
     df_met.to_parquet(arq_met, index=False)
