@@ -73,7 +73,7 @@ SEMENTE_BASE = 44
 MAX_GERACOES_SEM_MELHORA = 6
 MIN_DELTA_FITNESS = 5e-4
 
-MAX_WORKERS = min(os.cpu_count() or 2, 4)
+MAX_WORKERS = min(os.cpu_count() or 2, 6)
 
 N_POPULACAO = 50
 K_TORNEIO = 3
@@ -792,6 +792,24 @@ def main():
         arq = out_dir / f'banco_smiles_geracao_xtb{num}.parquet'
         df_g.to_parquet(arq, index=False)
         print(f'  Ger. {num}: {len(df_g):,} moleculas → {arq.name}')
+
+    arq_acum = out_dir / 'historico_completo_xtb.parquet'
+    df_historico_acumulado.to_parquet(arq_acum, index=False)
+    print(f'  Historico completo ({len(df_historico_acumulado):,} mol) → {arq_acum.name}')
+
+    if not args.sem_checkpoint and prox % CHECKPOINT_FREQ != 0:
+        arq_ck = salvar_checkpoint(prox, {
+            'historico_por_geracao':     historico_por_geracao,
+            'df_historico_acumulado':    df_historico_acumulado,
+            'df_sementes_atual':         df_sementes_atual,
+            'canonicos_complexo_acum':   canonicos_complexo_acum,
+            'canonicos_aromatico_acum':  canonicos_aromatico_acum,
+            'combinacoes_invalidas_mem': combinacoes_invalidas_mem,
+            'metricas_geracoes':         metricas_geracoes,
+            'geracao_atual':             prox,
+            'historico_fitness_sin':     historico_fitness_sin,
+        })
+        print(f'  Checkpoint final salvo: {arq_ck.name}')
 
     if not df_met.empty:
         gerar_plots(df_met, historico_por_geracao, n_base_len, out_dir / 'plots_xtb')
