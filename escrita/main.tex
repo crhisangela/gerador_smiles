@@ -19,7 +19,7 @@
 % ---
 % Informações do documento (usadas na capa, folha de rosto e metadados do PDF)
 % ---
-\titulo{Geração de Moléculas UV-Vis via Recombinação Evolutiva de Fragmentos por Distância de Edição de Árvores Zhang--Shasha}
+\titulo{Geração de Moléculas UV-Vis via Recombinação de Fragmentos por Distância de Edição de Árvores Zhang--Shasha (provisório)}
 \autor{Crhisângela G. R. Ferreira}
 \local{Santo André, SP}
 \data{2026}
@@ -67,15 +67,12 @@
 % Elementos textuais
 % ---------------------------------------------------------------
 \textual
+\OnehalfSpacing
 
 \include{elementos/introducao}
-% Capítulos 2 a 4 seguem direto, sem quebra de página entre eles
-{\let\clearpage\relax \let\cleardoublepage\relax
-\input{elementos/revisao-literatura}
-\input{elementos/justificativa-metodologica}
-\input{elementos/objetivos}
-}
-\clearpage
+\include{elementos/revisao-literatura}
+\include{elementos/justificativa-metodologica}
+\include{elementos/objetivos}
 \include{elementos/metodologia}
 \include{elementos/resultados-preliminares}
 \include{elementos/cronograma}

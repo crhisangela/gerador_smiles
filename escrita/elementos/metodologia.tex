@@ -169,7 +169,7 @@ teriam distância diferente de zero.
 
 A distância de edição de árvores (TED) entre duas árvores $T_1$ e $T_2$ é
 definida como o custo mínimo de uma sequência de operações de edição sobre
-nós --- inserção, remoção e substituição --- que transforma $T_1$ em $T_2$
+nós (inserção, remoção e substituição) que transforma $T_1$ em $T_2$
 \cite{zhang_shasha_1989}. As operações têm custo unitário (modelo de custo
 uniforme). Para árvores ordenadas, o algoritmo de Zhang--Shasha resolve o
 problema em $O(|T_1| \cdot |T_2| \cdot \min(\text{dep}(T_1),
@@ -314,10 +314,10 @@ do tempo de execução.
 \subsection{Checkpoint}
 \label{subsec:checkpoint}
 
-A cada $C$ gerações (padrão: $C = 5$), o estado completo do loop ---
-histórico de moléculas, conjuntos de SMILES canônicos acumulados,
+A cada $C$ gerações (padrão: $C = 5$), o estado completo do loop,
+incluindo histórico de moléculas, conjuntos de SMILES canônicos acumulados,
 combinações inválidas memorizadas, sementes correntes e histórico de
-\textit{fitness} --- é serializado em disco no formato \texttt{pickle}. Em
+\textit{fitness}, é serializado em disco no formato \texttt{pickle}. Em
 uma execução subsequente, o \textit{script} detecta o \textit{checkpoint}
 mais recente e retoma o loop a partir dele, tornando o processo
 interrompível sem perda de progresso.
@@ -363,8 +363,8 @@ selecionado de acordo com a condição do braço experimental:
         acaso do catálogo de anéis;
   \item \textbf{Com TED (braços B e D)}: seleciona-se, por torneio sobre
         uma amostra de $m$ candidatos do catálogo, o anel $r_j$ que maximiza
-        $\text{TED}(r_i, r_j)$ --- ou seja, o parceiro estruturalmente mais
-        distante do semente dentro da amostra.
+        $\text{TED}(r_i, r_j)$, ou seja, o parceiro estruturalmente mais
+        distante da semente dentro da amostra.
 \end{itemize}
 
 O tamanho do torneio $m$ é um hiperparâmetro do experimento. A seleção por

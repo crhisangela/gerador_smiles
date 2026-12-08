@@ -2,9 +2,9 @@
 \label{cap:justificativa-metodologica}
 
 Este capítulo discute as razões pelas quais as escolhas metodológicas centrais
-deste trabalho — recombinação de fragmentos com representação hierárquica em
+deste trabalho (recombinação de fragmentos com representação hierárquica em
 árvore e uso da \textit{Tree Edit Distance} (TED) como critério de seleção de
-parceiros — são adequadas ao problema proposto, e quais são suas limitações
+parceiros) são adequadas ao problema proposto, e quais são suas limitações
 reconhecidas.
 
 % ------------------------------------------------------------------
@@ -14,33 +14,33 @@ reconhecidas.
 
 A geração molecular baseada em fragmentos parte do princípio de que moléculas
 podem ser construídas pela combinação de subestruturas químicas previamente
-validadas~\cite{jensen_2019}. Em contraste com métodos baseados em redes
-neurais --- autoencoders variacionais~\cite{gomez_bombarelli_2018,jin_2018},
+validadas~\cite{jensen_2019}. Em contraste com métodos fundamentados em redes
+neurais (autoencoders variacionais~\cite{gomez_bombarelli_2018,jin_2018},
 redes adversárias~\cite{guimaraes_2017,decao_kipf_2018} e aprendizado por
-reforço~\cite{olivecrona_2017,you_2018} ---, a abordagem por fragmentos não
-requer uma base de treinamento e garante validade química \textit{por
-construção}: cada candidato é montado a partir de unidades sintéticas cujas
-valências e compatibilidades foram previamente verificadas. Isso reduz a
-fração de SMILES inválidos e facilita a interpretação estrutural de cada
-resultado.
+reforço~\cite{olivecrona_2017,you_2018}), a abordagem por fragmentos dispensa
+uma base de treinamento e assegura validade química \textit{por construção}:
+cada candidato é composto a partir de blocos sintéticos com valências e
+compatibilidades pré-verificadas. Como consequência, a proporção de SMILES
+inválidos é reduzida e a interpretação estrutural de cada resultado torna-se
+direta.
 
-Para o problema específico deste trabalho — gerar cromóforos com absorção
-UV-Vis controlada —, a restrição ao padrão
-\textit{anel\textsubscript{1}--ponte--anel\textsubscript{2}} é natural: a
-literatura de corantes orgânicos e materiais optoeletrônicos descreve
-extensamente sistemas em que dois anéis aromáticos são conectados por uma
-ponte conjugada, e a extensão desse sistema $\pi$ determina diretamente a
-energia de excitação~\cite{ostroverkhova_2016,rocha_2018}. A construção
-modular sobre esse padrão permite explorar sistematicamente o espaço de
-combinações de anéis, substituintes e pontes sem perder o controle sobre a
-classe química gerada.
+No contexto específico deste trabalho, voltado à geração de cromóforos com
+absorção UV-Vis controlada, a adoção do padrão
+\textit{anel\textsubscript{1}--ponte--anel\textsubscript{2}} é fundamentada
+pela literatura: materiais optoeletrônicos e corantes orgânicos com dois
+anéis aromáticos ligados por uma ponte conjugada são amplamente descritos, e
+a extensão desse sistema $\pi$ condiciona diretamente a energia de
+excitação~\cite{ostroverkhova_2016,rocha_2018}. A estruturação modular
+sobre esse padrão possibilita a exploração sistemática do espaço de
+combinações de anéis, substituintes e pontes sem comprometer o controle
+sobre a classe química investigada.
 
 A representação de cada anel e seus substituintes como uma árvore ordenada
 (\textit{anel} $\to$ \textit{posição} $\to$ \textit{fragmento}) é motivada
 pela estrutura hierárquica natural do problema: um anel tem posições de
 substituição, e cada posição pode receber zero ou um fragmento. Essa
-representação é uniforme — toda molécula do catálogo é descrita por exatamente
-o mesmo esquema de três níveis —, o que torna a comparação entre árvores
+representação é uniforme (toda molécula do catálogo é descrita por exatamente
+o mesmo esquema de três níveis), o que torna a comparação entre árvores
 direta e sem ambiguidade. Representações hierárquicas análogas foram adotadas
 no JT-VAE~\cite{jin_2018}, no \textit{Reversible Junction Tree}~\cite{ishitani_2022}
 e no MOLDR~\cite{yamada_2023}, que igualmente decompõem moléculas em árvores
@@ -63,7 +63,7 @@ novidade do conjunto gerado. As alternativas consideradas foram:
   \item \textbf{Similaridade de Tanimoto sobre \textit{fingerprints} ECFP}
   \cite{morgan_1965}: mede similaridade molecular global a nível atômico.
   Captura semelhança química geral, mas não reflete a organização hierárquica
-  do catálogo --- dois anéis com o mesmo núcleo mas substituintes diferentes
+  do catálogo: dois anéis com o mesmo núcleo mas substituintes diferentes
   podem ter Tanimoto elevado mesmo sendo estruturalmente distintos na
   representação anel-posição-fragmento adotada.
 
@@ -91,23 +91,33 @@ pior caso, onde $n$ e $m$ são os tamanhos das árvores), opera diretamente na
 representação hierárquica adotada e é pré-computável para catálogos finitos.
 Mais importante, ela mede a distância no nível de abstração correto para o
 problema: dois anéis com o mesmo núcleo mas substituintes diferentes têm TED
-pequena, enquanto dois anéis com núcleos distintos têm TED grande — ao
-contrário da Tanimoto molecular, que é sensível a todas as subestruturas
-presentes na molécula montada.
+pequena, enquanto dois anéis com núcleos distintos têm TED grande, ao contrário
+da Tanimoto molecular, que é sensível a todas as subestruturas presentes na
+molécula montada.
 
 A aplicabilidade da TED a estruturas de caráter químico foi demonstrada por
 \citeonline{genheden_2021}, que a usaram para agrupar rotas sintéticas
 representadas como árvores de reações, obtendo agrupamentos quimicamente
 intuitivos com tempo médio de 6~s por composto. Naquele trabalho, o custo de
 substituição entre dois nós foi definido como a distância de Jaccard entre
-\textit{fingerprints} ECFP4~\cite{morgan_1965} dos fragmentos correspondentes
---- uma variante que pode ser aplicada também à TED deste trabalho para tornar
+\textit{fingerprints} ECFP4~\cite{morgan_1965} dos fragmentos correspondentes,
+uma variante que pode ser aplicada também à TED deste trabalho para tornar
 a comparação sensível à similaridade química entre fragmentos, não apenas à
-identidade. Em um domínio distinto, \citeonline{cooking_2025} usaram o
-algoritmo de Zhang--Shasha para recombivar receitas representadas como árvores,
-obtendo resultados mais diversos e mais novos do que a geração direta por
-modelos de linguagem. Esse resultado motiva o uso da TED como operador de
-recombinação controlada neste trabalho.
+identidade.
+
+A motivação mais direta para o uso da TED como operador de recombinação vem de
+\citeonline{cooking_2025}, principal referência conceitual deste trabalho. Os
+autores aplicaram o algoritmo de Zhang--Shasha para combinar receitas culinárias
+representadas como árvores, gerando ideias novas a partir de pares de receitas
+distintas. Os resultados experimentais e avaliações de especialistas demonstraram
+que as saídas do sistema superam significativamente as gerações diretas por
+LLMs em termos de novidade e diversidade criativa, mantendo valor comparável
+em coerência e aplicabilidade prática~\cite{cooking_2025}. Esse resultado
+empírico, em um domínio de estrutura análoga ao problema molecular, fornece
+evidência de que a recombinação estruturada via distância de edição de árvores
+possui maior potencial criativo do que a geração direta por modelos de
+linguagem, e motiva a adoção da TED como critério de seleção de parceiros neste
+trabalho.
 
 A escolha de árvores \textit{ordenadas} (nós filhos com ordem definida pela
 posição de substituição) é uma simplificação consciente: o algoritmo de
@@ -130,7 +140,7 @@ interpretação dos resultados:
   anel--posição--fragmento mede distância entre representações, não entre
   propriedades eletrônicas. Dois anéis estruturalmente próximos na TED podem
   ter perfis de absorção muito diferentes, e a seleção por TED não garante
-  diversidade espectroscópica — apenas diversidade estrutural no espaço de
+  diversidade espectroscópica, mas apenas diversidade estrutural no espaço de
   fragmentos.
 
   \item \textbf{\textit{Fitness} como \textit{proxy} do espectro}: o
@@ -154,8 +164,8 @@ interpretação dos resultados:
   pode remover cromóforos UV-Vis legítimos, pois parte dos padrões PAINS foi
   definida com base em interferência em ensaios ópticos (\textit{AlphaScreen}),
   incluindo corantes com absorção na faixa visível. Para o contexto deste
-  trabalho — geração de cromóforos, não triagem para \textit{drug discovery}
-  --- o filtro é aplicado com penalidade nula ($\text{fator}_\text{PAINS} =
+  trabalho (geração de cromóforos, e não triagem para \textit{drug discovery}),
+  o filtro é aplicado com penalidade nula ($\text{fator}_\text{PAINS} =
   1{,}0$), de modo que moléculas flagadas são retidas na população, mas o
   conflito conceitual permanece.
 
