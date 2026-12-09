@@ -3,6 +3,7 @@
 Uso (a partir da raiz do projeto):
     python src/main_eht.py
     python src/main_eht.py --geracoes 20 --sementes 150 --rotulo exp1
+    python src/main_eht.py --sem-graficos   # pula os plots matplotlib
 
 Saída em data/geracoes_eht/<AAAAMMDD_HHMMSS>[_rotulo]/:
     metricas.parquet, geracao_NNNN.parquet, checkpoint_NNNN.pkl
@@ -27,6 +28,30 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 from zss import Node, simple_distance
+
+# ── SA Score (opcional) ───────────────────────────────────────────────────────
+_SA_DISPONIVEL = False
+_sascorer = None
+try:
+    from rdkit.Contrib.SA_Score import sascorer as _sascorer
+    _SA_DISPONIVEL = True
+except ImportError:
+    try:
+        _rdkit_data = Path(Chem.__file__).parent.parent.parent / "Contrib" / "SA_Score"
+        sys.path.insert(0, str(_rdkit_data))
+        import sascorer as _sascorer  # type: ignore
+        _SA_DISPONIVEL = True
+    except Exception:
+        pass
+
+# ── Matplotlib (opcional — só para plots finais) ──────────────────────────────
+try:
+    import matplotlib
+    matplotlib.use("Agg")          # não abre janela; salva PNG
+    import matplotlib.pyplot as plt
+    _MPL_DISPONIVEL = True
+except ImportError:
+    _MPL_DISPONIVEL = False
 
 from geracao.fitness_eht import (
     FALLBACK_FIT,
@@ -53,6 +78,7 @@ CONFIG = dict(
     checkpoint_freq=5,          # salva checkpoint a cada N gerações
     max_geracoes_sem_melhora=6,
     min_delta_fitness=5e-4,
+    gerar_graficos=True,        # salva PNGs matplotlib ao final
 )
 
 
@@ -342,6 +368,7 @@ def executar_geracao_eht(
     checkpoint_freq: int = CONFIG["checkpoint_freq"],
     max_geracoes_sem_melhora: int = CONFIG["max_geracoes_sem_melhora"],
     min_delta_fitness: float = CONFIG["min_delta_fitness"],
+    gerar_graficos: bool = CONFIG["gerar_graficos"],
 ) -> tuple[pd.DataFrame, pd.DataFrame, str]:
     """Executa o loop evolutivo com fitness EHT/xTB/tblite.
 
@@ -358,7 +385,9 @@ def executar_geracao_eht(
 
     print(f"\n{'='*60}")
     print(f"GERAÇÃO EHT — backend={get_backend().upper()}")
-    print(f"Saída: {pasta.resolve()}")
+    print(f"SA Score      : {'disponível' if _SA_DISPONIVEL else 'indisponível'}")
+    print(f"Plots         : {'sim (matplotlib)' if gerar_graficos and _MPL_DISPONIVEL else 'não'}")
+    print(f"Saída         : {pasta.resolve()}")
     print(f"{'='*60}\n")
 
     df_base = pd.read_parquet(caminho_entrada)
@@ -384,6 +413,7 @@ def executar_geracao_eht(
     combinacoes_invalidas  = set()
     metricas_geracoes      = []
     historico_fitness_sin  = []
+    historico_por_geracao: dict[int, pd.DataFrame] = {1: df_base}
     geracao_atual          = 1
     motivo_parada          = None
 
@@ -431,7 +461,7 @@ def executar_geracao_eht(
             print(
                 f"Ger. {prox:3d}: {estat['candidatos_gerados']:5,} cand | "
                 f"{n_nova:4,} novas ({estat['taxa_sobrevivencia']:.1%}) | "
-                f"fitness_sin={fit_sin_med:.4f} | {get_backend()}"
+                f"fitness_sin médio = {fit_sin_med:.4f} | backend={get_backend()}"
             )
 
             if n_nova == 0:
@@ -443,6 +473,7 @@ def executar_geracao_eht(
             df_nova_ren = df_nova.rename(columns=MAPA_COLUNAS)
             df_historico_acumulado = pd.concat(
                 [df_historico_acumulado, df_nova_ren], ignore_index=True)
+            historico_por_geracao[prox] = df_nova_ren
 
             df_nova_ren.to_parquet(pasta / f"geracao_{prox:04d}.parquet", index=False)
 
@@ -490,30 +521,152 @@ def executar_geracao_eht(
     df_met = pd.DataFrame(metricas_geracoes)
     df_met.to_parquet(pasta / "metricas.parquet", index=False)
 
+    # ── Resumo final ─────────────────────────────────────────────────────────
+    n_base    = len(df_base)
+    tot_cand  = int(df_met["candidatos_gerados"].sum()) if not df_met.empty else 0
+    tot_novas = int(df_met["moleculas_novas"].sum())    if not df_met.empty else 0
+    taxa_glob = tot_novas / tot_cand if tot_cand else 0.0
+    fit_ini   = df_met["fitness_sin_medio"].iloc[0]  if not df_met.empty else float("nan")
+    fit_fin   = df_met["fitness_sin_medio"].iloc[-1] if not df_met.empty else float("nan")
+
     print(f"\n{'='*60}")
-    print(f"Motivo da parada: {motivo_parada}")
-    print(f"Moléculas novas:  {df_met['moleculas_novas'].sum():,}")
-    print(f"Saída:            {pasta.resolve()}")
+    print(f"RESUMO FINAL — backend={get_backend().upper()}")
+    print(f"{'='*60}")
+    print(f"  Base original (Ger. 1):         {n_base:,}")
+    print(f"  Gerações novas produzidas:       {len(df_met)}")
+    print(f"  Total candidatos gerados:        {tot_cand:,}")
+    print(f"  Moléculas novas validadas:       {tot_novas:,}")
+    print(f"  Sobrevivência global:            {taxa_glob:.2%}")
+    print(f"  Base final:                      {n_base + tot_novas:,}")
+    print(f"  fitness_sin médio (Ger. 2):      {fit_ini:.4f}")
+    print(f"  fitness_sin médio (última ger.): {fit_fin:.4f}")
+    print(f"  Variação de fitness_sin:         {fit_fin - fit_ini:+.4f}")
+    print(f"  Motivo da parada:                {motivo_parada}")
+    print(f"  Saída:                           {pasta.resolve()}")
     print(f"{'='*60}\n")
+
+    # ── Gráficos matplotlib ───────────────────────────────────────────────────
+    if gerar_graficos and _MPL_DISPONIVEL and not df_met.empty:
+        _gerar_graficos(df_met, historico_por_geracao, n_base, pasta)
 
     return df_historico_acumulado, df_met, str(pasta)
 
 
+def _gerar_graficos(
+    df_met: pd.DataFrame,
+    historico_por_geracao: dict,
+    n_base: int,
+    pasta: Path,
+) -> None:
+    """Salva 3 PNGs de diagnóstico em ``pasta``."""
+    _PALETA = {
+        "azul": "#2a78d6", "laranja": "#eb6834", "verde": "#2aad6a",
+        "grade": "#e1e0d9", "eixo": "#c3c2b7",
+        "primario": "#0b0b0b", "secund": "#52514e",
+    }
+
+    def _estilizar(ax):
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["left"].set_color(_PALETA["eixo"])
+        ax.spines["bottom"].set_color(_PALETA["eixo"])
+        ax.tick_params(colors=_PALETA["secund"])
+        ax.xaxis.label.set_color(_PALETA["secund"])
+        ax.yaxis.label.set_color(_PALETA["secund"])
+        ax.title.set_color(_PALETA["primario"])
+
+    # 1. Moléculas novas por geração (barras)
+    cats  = ["Ger. 1\n(base)"] + [f"Ger. {g}" for g in df_met["geracao"]]
+    vals  = [n_base] + list(df_met["moleculas_novas"])
+    cores = [_PALETA["azul"]] + [_PALETA["laranja"]] * len(df_met)
+    fig, ax = plt.subplots(figsize=(max(6, 1.1 * len(cats)), 5))
+    barras = ax.bar(cats, vals, color=cores, width=0.6)
+    for bar, v in zip(barras, vals):
+        ax.text(bar.get_x() + bar.get_width() / 2,
+                bar.get_height() * 1.05 if bar.get_height() > 0 else 0.5,
+                f"{v:,}", ha="center", fontsize=9, color=_PALETA["primario"])
+    ax.set_yscale("log")
+    ax.set_ylabel("Moléculas (escala log)")
+    ax.set_title(f"Moléculas novas por geração — {get_backend().upper()}")
+    ax.grid(axis="y", color=_PALETA["grade"], linewidth=0.8, which="both")
+    ax.set_axisbelow(True)
+    _estilizar(ax)
+    plt.xticks(rotation=45, ha="right")
+    plt.tight_layout()
+    plt.savefig(pasta / "grafico_moleculas_por_geracao.png", dpi=120)
+    plt.close()
+
+    # 2. Evolução do fitness_sin médio
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    ax.plot(df_met["geracao"], df_met["fitness_sin_medio"],
+            marker="o", color=_PALETA["verde"], label="fitness_sin médio")
+    ax.axhline(0, linestyle="--", color=_PALETA["laranja"], alpha=0.7, label="Limiar (0)")
+    _estilizar(ax)
+    ax.set_xlabel("Geração")
+    ax.set_ylabel("fitness_sin médio")
+    ax.set_title("Evolução do fitness senoidal por geração")
+    ax.legend()
+    plt.tight_layout()
+    plt.savefig(pasta / "grafico_fitness_por_geracao.png", dpi=120)
+    plt.close()
+
+    # 3. Distribuição de λ_max e λ_max médio por geração
+    frames_lmx = [
+        df_g[["smiles", "lambda_max_nm", "Geracao"]].dropna()
+        for num, df_g in historico_por_geracao.items()
+        if num > 1 and "lambda_max_nm" in df_g.columns
+    ]
+    if frames_lmx:
+        df_lmx = pd.concat(frames_lmx, ignore_index=True)
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        axes[0].hist(df_lmx["lambda_max_nm"], bins=50,
+                     color=_PALETA["azul"], alpha=0.75, edgecolor="none")
+        axes[0].set_xlabel("λ_max estimado (nm)")
+        axes[0].set_ylabel("Contagem")
+        axes[0].set_title("Distribuição de λ_max")
+        _estilizar(axes[0])
+        lmx_gen = df_lmx.groupby("Geracao")["lambda_max_nm"].mean()
+        axes[1].plot(lmx_gen.index, lmx_gen.values,
+                     marker="o", color=_PALETA["verde"])
+        axes[1].set_xlabel("Geração")
+        axes[1].set_ylabel("λ_max médio (nm)")
+        axes[1].set_title("λ_max médio por geração")
+        _estilizar(axes[1])
+        plt.tight_layout()
+        plt.savefig(pasta / "grafico_lambda_max.png", dpi=120)
+        plt.close()
+
+    print(f"  → Gráficos salvos em {pasta.resolve()}")
+
+
 def _argumentos() -> dict:
-    ap = argparse.ArgumentParser(description="Geração EHT/xTB (loop do notebook como CLI)")
-    ap.add_argument("--entrada",    dest="caminho_entrada")
-    ap.add_argument("--saida",      dest="pasta_saida")
-    ap.add_argument("--rotulo",     dest="rotulo")
-    ap.add_argument("--geracoes",   dest="n_geracoes",    type=int)
-    ap.add_argument("--sementes",   dest="n_sementes",    type=int)
-    ap.add_argument("--k-torneio",  dest="k_torneio",     type=int)
-    ap.add_argument("--max-por-semente", dest="max_por_semente", type=int)
-    ap.add_argument("--sondas",     dest="n_sondas",      type=int)
-    ap.add_argument("--semente",    dest="semente",       type=int)
-    ap.add_argument("--workers",    dest="max_workers",   type=int)
-    ap.add_argument("--sin-periodo",dest="sin_periodo",   type=float)
-    ap.add_argument("--sin-fase",   dest="sin_fase",      type=float)
-    return {k: v for k, v in vars(ap.parse_args()).items() if v is not None}
+    ap = argparse.ArgumentParser(
+        description="Geração EHT/xTB — loop evolutivo (versão CLI do notebook)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Exemplos:\n"
+            "  python src/main_eht.py\n"
+            "  python src/main_eht.py --geracoes 20 --sementes 150 --rotulo exp1\n"
+            "  python src/main_eht.py --sem-graficos\n"
+        ),
+    )
+    ap.add_argument("--entrada",         dest="caminho_entrada")
+    ap.add_argument("--saida",           dest="pasta_saida")
+    ap.add_argument("--rotulo",          dest="rotulo")
+    ap.add_argument("--geracoes",        dest="n_geracoes",     type=int)
+    ap.add_argument("--sementes",        dest="n_sementes",     type=int)
+    ap.add_argument("--k-torneio",       dest="k_torneio",      type=int)
+    ap.add_argument("--max-por-semente", dest="max_por_semente",type=int)
+    ap.add_argument("--sondas",          dest="n_sondas",       type=int)
+    ap.add_argument("--semente",         dest="semente",        type=int)
+    ap.add_argument("--workers",         dest="max_workers",    type=int)
+    ap.add_argument("--sin-periodo",     dest="sin_periodo",    type=float)
+    ap.add_argument("--sin-fase",        dest="sin_fase",       type=float)
+    ap.add_argument("--sem-graficos",    dest="gerar_graficos",
+                    action="store_false", default=None,
+                    help="Pula a geração de gráficos matplotlib ao final.")
+    args = vars(ap.parse_args())
+    return {k: v for k, v in args.items() if v is not None}
 
 
 if __name__ == "__main__":
