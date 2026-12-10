@@ -197,12 +197,13 @@ def calcular_fitness_lote(
     fase: float = 1.75,
 ) -> list[dict | None]:
     """Avalia fitness de uma lista de SMILES em paralelo (ThreadPoolExecutor)."""
+    import sys
     fn = lambda s: calcular_fitness_eht(s, periodo=periodo, fase=fase)
+    total = len(smiles_list)
+    resultados = []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        return list(tqdm(
-            ex.map(fn, smiles_list),
-            total=len(smiles_list),
-            desc=f"fitness ({_BACKEND.upper()})",
-            unit="mol",
-            dynamic_ncols=True,
-        ))
+        for i, res in enumerate(ex.map(fn, smiles_list), 1):
+            resultados.append(res)
+            print(f"\r  {_BACKEND.upper()} {i}/{total} ({i/total:.1%})", end="", flush=True)
+    print()
+    return resultados
