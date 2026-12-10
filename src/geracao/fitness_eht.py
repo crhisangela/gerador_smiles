@@ -18,6 +18,8 @@ from __future__ import annotations
 import math
 from concurrent.futures import ThreadPoolExecutor
 
+from tqdm import tqdm
+
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem
@@ -197,4 +199,10 @@ def calcular_fitness_lote(
     """Avalia fitness de uma lista de SMILES em paralelo (ThreadPoolExecutor)."""
     fn = lambda s: calcular_fitness_eht(s, periodo=periodo, fase=fase)
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        return list(ex.map(fn, smiles_list))
+        return list(tqdm(
+            ex.map(fn, smiles_list),
+            total=len(smiles_list),
+            desc=f"fitness ({_BACKEND.upper()})",
+            unit="mol",
+            dynamic_ncols=True,
+        ))
